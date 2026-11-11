@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getVerificationQueue, makeDecision } from '../../api/verification';
 import { toast } from 'react-hot-toast';
-import { format } from 'date-fns';
 
 export default function ReviewQueue() {
   const [queue, setQueue] = useState([]);

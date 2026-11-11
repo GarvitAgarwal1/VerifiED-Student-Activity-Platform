@@ -1,8 +1,7 @@
 import axios from 'axios';
-import { authService } from './auth';
 
 const instance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: '/api/v1',
 });
 
 instance.interceptors.request.use(
@@ -22,17 +21,23 @@ instance.interceptors.response.use(
     const originalRequest = error.config;
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
-      try {
-        const { access_token } = await authService.refreshToken();
-        localStorage.setItem('access_token', access_token);
-        originalRequest.headers.Authorization = `Bearer ${access_token}`;
-        return instance(originalRequest);
-      } catch (refreshError) {
-        // Refresh failed, clear tokens and redirect to login
+      const refresh_token = localStorage.getItem('refresh_token');
+      if (refresh_token) {
+        try {
+          const res = await axios.post('/api/v1/auth/refresh', { refresh_token });
+          const { access_token } = res.data;
+          localStorage.setItem('access_token', access_token);
+          originalRequest.headers.Authorization = `Bearer ${access_token}`;
+          return instance(originalRequest);
+        } catch (refreshError) {
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('refresh_token');
+          window.location.href = '/login';
+          return Promise.reject(refreshError);
+        }
+      } else {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
-        window.location.href = '/login';
-        return Promise.reject(refreshError);
       }
     }
     return Promise.reject(error);

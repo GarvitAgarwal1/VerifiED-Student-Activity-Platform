@@ -10,7 +10,7 @@ import {
 const roleNavigation = {
   student: [
     { name: 'Dashboard', href: '/student', icon: FiHome },
-    { name: 'Add Activity', href: '/student/add', icon: FiPlusCircle },
+    { name: 'Add Activity', href: '/student/add-activity', icon: FiPlusCircle },
     { name: 'My Activities', href: '/student/activities', icon: FiList },
     { name: 'QR Check-in', href: '/student/qr', icon: FiCheckSquare },
     { name: 'Portfolio', href: '/student/portfolio', icon: FiBriefcase },
