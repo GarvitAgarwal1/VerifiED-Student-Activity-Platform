@@ -15,29 +15,59 @@ instance.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+let refreshPromise = null;
+
 instance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
       const refresh_token = localStorage.getItem('refresh_token');
-      if (refresh_token) {
-        try {
-          const res = await axios.post('/api/v1/auth/refresh', { refresh_token });
-          const { access_token } = res.data;
-          localStorage.setItem('access_token', access_token);
-          originalRequest.headers.Authorization = `Bearer ${access_token}`;
-          return instance(originalRequest);
-        } catch (refreshError) {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          window.location.href = '/login';
-          return Promise.reject(refreshError);
-        }
-      } else {
+      if (!refresh_token && !refreshPromise) {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
+        return Promise.reject(error);
+      }
+
+      if (!refreshPromise) {
+        refreshPromise = axios
+          .post('/api/v1/auth/refresh', { refresh_token })
+          .then((res) => {
+            const { access_token, refresh_token: rotatedRefreshToken } = res.data || {};
+            if (!access_token) {
+              throw new Error('Missing access_token in refresh response');
+            }
+            localStorage.setItem('access_token', access_token);
+            if (rotatedRefreshToken) {
+              localStorage.setItem('refresh_token', rotatedRefreshToken);
+            }
+            return access_token;
+          })
+          .catch((refreshError) => {
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            if (
+              typeof window !== 'undefined' &&
+              window.location.pathname !== '/login' &&
+              !window.location.pathname.startsWith('/verify/')
+            ) {
+              window.location.href = '/login';
+            }
+            throw refreshError;
+          })
+          .finally(() => {
+            refreshPromise = null;
+          });
+      }
+
+      try {
+        const newAccessToken = await refreshPromise;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        return instance(originalRequest);
+      } catch (refreshError) {
+        return Promise.reject(refreshError);
       }
     }
     return Promise.reject(error);

@@ -24,7 +24,7 @@ def validate_file(file: UploadFile) -> None:
 
 
 async def save_upload(file: UploadFile, upload_dir: str = None) -> dict:
-    """Save uploaded file and compute SHA-256 hash."""
+    """Save uploaded file by streaming in chunks and computing SHA-256 hash."""
     upload_dir = upload_dir or settings.UPLOAD_DIR
     os.makedirs(upload_dir, exist_ok=True)
 
@@ -32,18 +32,30 @@ async def save_upload(file: UploadFile, upload_dir: str = None) -> dict:
     file_path = os.path.join(upload_dir, safe_name)
 
     sha256 = hashlib.sha256()
-    content = await file.read()
+    total_bytes = 0
+    chunk_size = 65536
 
-    if len(content) > settings.MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File too large. Max size: {settings.MAX_FILE_SIZE // (1024*1024)}MB"
-        )
-
-    sha256.update(content)
-
-    with open(file_path, "wb") as f:
-        f.write(content)
+    try:
+        with open(file_path, "wb") as f:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > settings.MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"File too large. Max size: {settings.MAX_FILE_SIZE // (1024*1024)}MB"
+                    )
+                sha256.update(chunk)
+                f.write(chunk)
+    except Exception:
+        if os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
+        raise
 
     ext = os.path.splitext(file.filename or "")[1].lower().lstrip(".")
     mime_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "pdf": "application/pdf"}

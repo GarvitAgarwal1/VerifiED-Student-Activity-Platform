@@ -4,18 +4,20 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  darkMode: 'class',
   theme: {
     extend: {
       colors: {
-        indigo: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          500: '#6366f1',
-          600: '#4f46e5',
-          700: '#4338ca',
-        }
-      }
+        brand: {
+          500: '#a855f7',
+          600: '#9333ea',
+          700: '#7e22ce',
+        },
+      },
+      boxShadow: {
+        glow: '0 0 30px -6px rgba(147, 51, 234, 0.35)',
+      },
     },
   },
   plugins: [],
-}
+};

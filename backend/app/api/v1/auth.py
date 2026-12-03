@@ -1,47 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from jose import JWTError
 from app.db.session import get_db
 from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.core.deps import get_current_active_user
-from app.schemas.auth import UserRegister, Token, TokenRefresh, UserResponse
-from app.models.user import User, UserRole
-from jose import JWTError
+from app.schemas.auth import Token, TokenRefresh, UserResponse, ChangePasswordRequest, MessageResponse
+from app.models.user import User
+from app.services.audit_service import log as audit_log
 
 router = APIRouter()
 
-@router.post("/register", response_model=Token)
-def register(user_in: UserRegister, db: Session = Depends(get_db)):
-    """Register a new student and return tokens."""
-    user = db.query(User).filter(User.email == user_in.email).first()
-    if user:
-        raise HTTPException(
-            status_code=400,
-            detail="The user with this email already exists in the system."
-        )
-    
-    db_user = User(
-        full_name=user_in.full_name,
-        email=user_in.email,
-        password_hash=hash_password(user_in.password),
-        role=UserRole.student,
-        enrollment_no=user_in.enrollment_no,
-        year=user_in.year,
-        department_id=user_in.department_id,
-        is_active=True
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-
-    access_token = create_access_token(data={"sub": str(db_user.id)})
-    refresh_token = create_refresh_token(data={"sub": str(db_user.id)})
-
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer"
-    }
 
 @router.post("/login", response_model=Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
@@ -64,18 +33,22 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
         "token_type": "bearer"
     }
 
+
 @router.post("/refresh", response_model=Token)
 def refresh_token(token_in: TokenRefresh, db: Session = Depends(get_db)):
     """Refresh tokens."""
     try:
         payload = decode_token(token_in.refresh_token)
+        if payload.get("token_type") != "refresh":
+            raise HTTPException(status_code=401, detail="Invalid token type")
         user_id = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=401, detail="Invalid token")
-    except JWTError:
+        uid = int(user_id)
+    except (JWTError, ValueError, TypeError):
         raise HTTPException(status_code=401, detail="Invalid token")
-        
-    user = db.query(User).filter(User.id == int(user_id)).first()
+
+    user = db.query(User).filter(User.id == uid).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid user")
 
@@ -88,7 +61,32 @@ def refresh_token(token_in: TokenRefresh, db: Session = Depends(get_db)):
         "token_type": "bearer"
     }
 
+
 @router.get("/me", response_model=UserResponse)
 def read_current_user(current_user: User = Depends(get_current_active_user)):
     """Get current user info."""
     return current_user
+
+
+@router.post("/change-password", response_model=MessageResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Change authenticated user's password."""
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from current password")
+
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    audit_log(
+        db,
+        actor_id=current_user.id,
+        action="PASSWORD_CHANGED",
+        entity_type="USER",
+        entity_id=current_user.id,
+    )
+    return {"message": "Password updated successfully"}

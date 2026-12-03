@@ -14,7 +14,7 @@ class AnomalyFlag(Base):
     __tablename__ = "anomaly_flags"
 
     id = Column(Integer, primary_key=True, index=True)
-    activity_id = Column(Integer, ForeignKey("activities.id"), nullable=False)
+    activity_id = Column(Integer, ForeignKey("activities.id", ondelete="CASCADE"), nullable=False, index=True)
     rule_code = Column(String(50), nullable=False)
     severity = Column(Enum(AnomalySeverity), nullable=False)
     message = Column(Text, nullable=False)

@@ -1,0 +1,30 @@
+<svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="headGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#a855f7" />
+    </linearGradient>
+    <linearGradient id="leftWing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9333ea" />
+      <stop offset="100%" stop-color="#6b21a8" />
+    </linearGradient>
+    <linearGradient id="rightWing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#9333ea" />
+    </linearGradient>
+  </defs>
+  <!-- Head (Top Circle) -->
+  <circle cx="50" cy="22" r="13" fill="url(#headGrad)" />
+
+  <!-- Left Wing -->
+  <path
+    d="M 48 88 C 40 74 22 56 14 42 C 10 35 15 30 24 33 C 34 38 44 54 48 72 Z"
+    fill="url(#leftWing)"
+  />
+
+  <!-- Right Wing (Overlap) -->
+  <path
+    d="M 46 90 C 52 90 56 82 62 70 C 72 50 82 38 88 33 C 94 29 98 34 92 42 C 82 56 62 76 46 90 Z"
+    fill="url(#rightWing)"
+  />
+</svg>

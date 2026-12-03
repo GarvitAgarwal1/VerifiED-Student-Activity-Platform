@@ -14,8 +14,8 @@ import_models() # Make sure models are loaded before create_all
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
-    title="Student Activity Platform API",
-    description="Backend for the Centralized Student Activity Platform",
+    title="verifiED API",
+    description="Backend for verifiED — Student Activity Platform",
     version="1.0.0"
 )
 

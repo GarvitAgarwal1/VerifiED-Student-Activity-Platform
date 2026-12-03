@@ -41,7 +41,7 @@ class Activity(Base):
     __tablename__ = "activities"
 
     id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    student_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title = Column(String(255), nullable=False)
     category = Column(Enum(ActivityCategory), nullable=False)
     level = Column(Enum(ActivityLevel), nullable=False)
@@ -54,15 +54,15 @@ class Activity(Base):
     proof_mime_type = Column(String(50), nullable=True)
     status = Column(Enum(ActivityStatus), default=ActivityStatus.PENDING, nullable=False)
     points_awarded = Column(Integer, nullable=True)
-    event_id = Column(Integer, ForeignKey("events.id"), nullable=True)
+    event_id = Column(Integer, ForeignKey("events.id", ondelete="SET NULL"), nullable=True)
     source = Column(Enum(ActivitySource), default=ActivitySource.manual, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     student = relationship("User", back_populates="activities")
-    verifications = relationship("Verification", back_populates="activity", cascade="all, delete-orphan")
-    ocr_result = relationship("OCRResult", back_populates="activity", uselist=False, cascade="all, delete-orphan")
-    anomaly_flags = relationship("AnomalyFlag", back_populates="activity", cascade="all, delete-orphan")
+    verifications = relationship("Verification", back_populates="activity", cascade="all, delete-orphan", passive_deletes=True)
+    ocr_result = relationship("OCRResult", back_populates="activity", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
+    anomaly_flags = relationship("AnomalyFlag", back_populates="activity", cascade="all, delete-orphan", passive_deletes=True)
     event = relationship("Event", back_populates="activities")
 
     __table_args__ = (
@@ -70,4 +70,5 @@ class Activity(Base):
         Index("ix_activities_status", "status"),
         Index("ix_activities_category", "category"),
         Index("ix_activities_activity_date", "activity_date"),
+        Index("ix_activities_proof_file_hash", "proof_file_hash"),
     )

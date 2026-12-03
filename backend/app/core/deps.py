@@ -1,8 +1,7 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
-from jose import jwt, JWTError
-from app.core.config import settings
+from sqlalchemy.orm import Session, joinedload
+from jose import JWTError
 from app.core.security import decode_token
 from app.db.session import get_db
 from app.models.user import User
@@ -17,13 +16,16 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     )
     try:
         payload = decode_token(token)
-        user_id: str = payload.get("sub")
+        if payload.get("token_type") != "access":
+            raise credentials_exception
+        user_id = payload.get("sub")
         if user_id is None:
             raise credentials_exception
-    except JWTError:
+        uid = int(user_id)
+    except (JWTError, ValueError, TypeError):
         raise credentials_exception
-        
-    user = db.query(User).filter(User.id == int(user_id)).first()
+
+    user = db.query(User).options(joinedload(User.department)).filter(User.id == uid).first()
     if user is None:
         raise credentials_exception
     return user

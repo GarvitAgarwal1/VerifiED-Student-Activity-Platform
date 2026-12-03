@@ -2,8 +2,8 @@
 import os
 import io
 import secrets
-from datetime import datetime
-from sqlalchemy.orm import Session
+from datetime import datetime, timezone
+from sqlalchemy.orm import Session, joinedload
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import inch, cm
 from reportlab.lib import colors
@@ -35,9 +35,14 @@ CATEGORY_DISPLAY = {
 }
 
 
-def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "http://localhost:8000") -> Portfolio:
+def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "") -> Portfolio:
     """Generate a professional portfolio PDF for a student."""
-    student = db.query(User).filter(User.id == student_id).first()
+    student = (
+        db.query(User)
+        .options(joinedload(User.department))
+        .filter(User.id == student_id)
+        .first()
+    )
     if not student:
         raise ValueError("Student not found")
 
@@ -48,11 +53,12 @@ def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "http:/
 
     total_points = get_student_total_points(db, student_id)
 
+    now_utc = datetime.now(timezone.utc)
     # Create or update portfolio record
     portfolio = db.query(Portfolio).filter(Portfolio.student_id == student_id).first()
     if portfolio:
         portfolio.version += 1
-        portfolio.generated_at = datetime.utcnow()
+        portfolio.generated_at = now_utc
     else:
         portfolio = Portfolio(
             student_id=student_id,
@@ -62,8 +68,10 @@ def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "http:/
         db.add(portfolio)
         db.flush()
 
-    verify_url = f"{base_url}/verify/{portfolio.verification_token}"
+    clean_base = (base_url or "").rstrip("/")
+    verify_url = f"{clean_base}/verify/{portfolio.verification_token}" if clean_base else f"/verify/{portfolio.verification_token}"
 
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     # Generate QR code image
     qr_bytes = generate_qr_image(verify_url)
     qr_path = os.path.join(settings.UPLOAD_DIR, f"qr_portfolio_{student_id}.png")
@@ -84,8 +92,8 @@ def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "http:/
     heading_style = ParagraphStyle('SectionHeading', parent=styles['Heading2'], fontSize=14, spaceAfter=8, textColor=colors.HexColor("#1e3a5f"), borderWidth=1, borderColor=colors.HexColor("#1e3a5f"), borderPadding=4)
 
     # Header
-    story.append(Paragraph("Student Activity Portfolio", title_style))
-    story.append(Paragraph("Centralized Student Activity Platform — Verified Record", subtitle_style))
+    story.append(Paragraph("verifiED Student Portfolio", title_style))
+    story.append(Paragraph("verifiED — Student Activity & Credential Record", subtitle_style))
     story.append(Spacer(1, 12))
 
     # Student Info
@@ -94,7 +102,7 @@ def generate_portfolio_pdf(db: Session, student_id: int, base_url: str = "http:/
         ["Student Name:", student.full_name, "Department:", dept_name],
         ["Enrollment No:", student.enrollment_no or "N/A", "Year:", str(student.year or "N/A")],
         ["Email:", student.email, "Total Points:", str(total_points)],
-        ["Generated:", datetime.utcnow().strftime("%d %b %Y, %H:%M"), "Activities:", str(len(activities))],
+        ["Generated:", now_utc.strftime("%d %b %Y, %H:%M UTC"), "Activities:", str(len(activities))],
     ]
     info_table = Table(info_data, colWidths=[100, 170, 100, 170])
     info_table.setStyle(TableStyle([

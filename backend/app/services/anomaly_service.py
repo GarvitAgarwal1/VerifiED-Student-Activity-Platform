@@ -1,4 +1,5 @@
 """Anomaly detection service — rule-based engine for flagging suspicious activities."""
+import math
 from datetime import datetime, timedelta, date
 from typing import List
 from sqlalchemy.orm import Session
@@ -6,7 +7,7 @@ from sqlalchemy import func
 
 from app.models.activity import Activity, ActivityStatus
 from app.models.anomaly_flag import AnomalyFlag, AnomalySeverity
-from app.models.ocr_result import OCRResult
+from app.models.ocr_result import OCRResult, OCRStatus
 
 
 BURST_THRESHOLD = 5  # Max submissions in 24 hours before flagging
@@ -17,18 +18,34 @@ LEVEL_KEYWORDS = {
     "state": ["state", "regional", "zonal", "district"],
 }
 
+FAST_RULE_CODES = (
+    "DUPLICATE_FILE",
+    "SAME_CERT_DIFFERENT_STUDENT",
+    "FUTURE_DATE",
+    "VERY_OLD_DATE",
+    "DATE_OVERLAP",
+    "BURST_SUBMISSIONS",
+)
+OCR_RULE_CODES = (
+    "LEVEL_MISMATCH",
+    "LOW_OCR_CONFIDENCE",
+    "OCR_UNAVAILABLE",
+)
 
-def run_anomaly_checks(db: Session, activity_id: int) -> List[AnomalyFlag]:
-    """Run all anomaly detection rules on an activity."""
+
+def run_fast_anomaly_checks(db: Session, activity_id: int, commit: bool = True) -> List[AnomalyFlag]:
+    """Run fast DB-only anomaly rules (Rules 1-5) without OCR."""
     activity = db.query(Activity).filter(Activity.id == activity_id).first()
     if not activity:
         return []
 
-    # Clear existing flags for this activity (for resubmission)
-    db.query(AnomalyFlag).filter(AnomalyFlag.activity_id == activity_id).delete()
-    db.commit()
+    db.query(AnomalyFlag).filter(
+        AnomalyFlag.activity_id == activity_id,
+        AnomalyFlag.rule_code.in_(FAST_RULE_CODES),
+    ).delete(synchronize_session=False)
+    db.flush()
 
-    flags = []
+    flags: List[AnomalyFlag] = []
 
     # Rule 1: DUPLICATE_FILE - same proof hash used by another activity
     if activity.proof_file_hash:
@@ -54,7 +71,7 @@ def run_anomaly_checks(db: Session, activity_id: int) -> List[AnomalyFlag]:
 
     # Rule 3: VERY_OLD_DATE - older than 5 years
     if activity.activity_date:
-        five_years_ago = date.today() - timedelta(days=5*365)
+        five_years_ago = date.today() - timedelta(days=5 * 365)
         if activity.activity_date < five_years_ago:
             flags.append(_create_flag(
                 db, activity_id, "VERY_OLD_DATE", AnomalySeverity.low,
@@ -72,7 +89,7 @@ def run_anomaly_checks(db: Session, activity_id: int) -> List[AnomalyFlag]:
         if overlaps:
             flags.append(_create_flag(
                 db, activity_id, "DATE_OVERLAP", AnomalySeverity.medium,
-                f"Student has {len(overlaps)} other activit{'y' if len(overlaps)==1 else 'ies'} on the same date ({activity.activity_date}) with different organizers"
+                f"Student has {len(overlaps)} other activit{'y' if len(overlaps) == 1 else 'ies'} on the same date ({activity.activity_date}) with different organizers"
             ))
 
     # Rule 5: BURST_SUBMISSIONS - more than N submissions in 24 hours
@@ -87,28 +104,70 @@ def run_anomaly_checks(db: Session, activity_id: int) -> List[AnomalyFlag]:
             f"Student submitted {recent_count} activities in the last 24 hours (threshold: {BURST_THRESHOLD})"
         ))
 
-    # Rule 6: LEVEL_MISMATCH - claims high level but OCR shows no supporting keywords
-    ocr = db.query(OCRResult).filter(OCRResult.activity_id == activity_id).first()
-    if ocr and ocr.extracted_text and activity.level.value in ("national", "international"):
-        text_lower = ocr.extracted_text.lower()
-        keywords = LEVEL_KEYWORDS.get(activity.level.value, [])
-        if not any(kw in text_lower for kw in keywords):
-            flags.append(_create_flag(
-                db, activity_id, "LEVEL_MISMATCH", AnomalySeverity.medium,
-                f"Claims {activity.level.value} level but certificate text contains no supporting keywords"
-            ))
-
-    # Rule 7: LOW_OCR_CONFIDENCE
-    if ocr and ocr.overall_confidence is not None and ocr.overall_confidence < OCR_CONFIDENCE_THRESHOLD:
-        flags.append(_create_flag(
-            db, activity_id, "LOW_OCR_CONFIDENCE", AnomalySeverity.medium,
-            f"OCR confidence is {ocr.overall_confidence:.1f}% (threshold: {OCR_CONFIDENCE_THRESHOLD}%)"
-        ))
+    if commit:
+        db.commit()
 
     return flags
 
 
-def _create_flag(db: Session, activity_id: int, rule_code: str, severity: AnomalySeverity, message: str) -> AnomalyFlag:
+def run_anomaly_checks(db: Session, activity_id: int, commit: bool = True) -> List[AnomalyFlag]:
+    """Run all anomaly detection rules (fast DB rules + OCR-dependent rules)."""
+    activity = db.query(Activity).filter(Activity.id == activity_id).first()
+    if not activity:
+        return []
+
+    flags = run_fast_anomaly_checks(db, activity_id, commit=False)
+
+    db.query(AnomalyFlag).filter(
+        AnomalyFlag.activity_id == activity_id,
+        AnomalyFlag.rule_code.in_(OCR_RULE_CODES),
+    ).delete(synchronize_session=False)
+    db.flush()
+
+    ocr = db.query(OCRResult).filter(OCRResult.activity_id == activity_id).first()
+
+    if ocr and ocr.status == OCRStatus.done:
+        # Rule 6: LEVEL_MISMATCH - claims high level but OCR shows no supporting keywords
+        if ocr.extracted_text and activity.level.value in ("national", "international"):
+            text_lower = ocr.extracted_text.lower()
+            keywords = LEVEL_KEYWORDS.get(activity.level.value, [])
+            if not any(kw in text_lower for kw in keywords):
+                flags.append(_create_flag(
+                    db, activity_id, "LEVEL_MISMATCH", AnomalySeverity.medium,
+                    f"Claims {activity.level.value} level but certificate text contains no supporting keywords"
+                ))
+
+        # Rule 7: LOW_OCR_CONFIDENCE - only when OCR genuinely completed
+        if (
+            ocr.overall_confidence is not None
+            and math.isfinite(ocr.overall_confidence)
+            and ocr.overall_confidence < OCR_CONFIDENCE_THRESHOLD
+        ):
+            flags.append(_create_flag(
+                db, activity_id, "LOW_OCR_CONFIDENCE", AnomalySeverity.medium,
+                f"OCR confidence is {ocr.overall_confidence:.1f}% (threshold: {OCR_CONFIDENCE_THRESHOLD}%)"
+            ))
+    elif ocr and ocr.status == OCRStatus.unavailable:
+        # Low-severity informational flag only; never triggers FLAGGED status
+        flags.append(_create_flag(
+            db, activity_id, "OCR_UNAVAILABLE", AnomalySeverity.low,
+            ocr.error_message or "Automated OCR engine unavailable; manual faculty verification required"
+        ))
+
+    if commit:
+        db.commit()
+
+    return flags
+
+
+def _create_flag(
+    db: Session,
+    activity_id: int,
+    rule_code: str,
+    severity: AnomalySeverity,
+    message: str,
+    commit: bool = False,
+) -> AnomalyFlag:
     """Create and persist an anomaly flag."""
     flag = AnomalyFlag(
         activity_id=activity_id,
@@ -117,7 +176,9 @@ def _create_flag(db: Session, activity_id: int, rule_code: str, severity: Anomal
         message=message,
     )
     db.add(flag)
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     db.refresh(flag)
     return flag
 

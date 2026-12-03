@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../api/auth';
 import toast from 'react-hot-toast';
 
@@ -9,6 +9,12 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const refreshUser = useCallback(async () => {
+    const userData = await authService.getMe();
+    setUser(userData);
+    return userData;
+  }, []);
 
   useEffect(() => {
     const initAuth = async () => {
@@ -39,24 +45,9 @@ export const AuthProvider = ({ children }) => {
       const userData = await authService.getMe();
       setUser(userData);
       toast.success('Logged in successfully');
+      return userData;
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Login failed');
-      throw error;
-    }
-  };
-
-  const register = async (data) => {
-    try {
-      const res = await authService.register(data);
-      localStorage.setItem('access_token', res.access_token);
-      if (res.refresh_token) {
-        localStorage.setItem('refresh_token', res.refresh_token);
-      }
-      const userData = await authService.getMe();
-      setUser(userData);
-      toast.success('Registered successfully');
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Registration failed');
       throw error;
     }
   };
@@ -70,11 +61,12 @@ export const AuthProvider = ({ children }) => {
 
   const value = {
     user,
-    login,
-    register,
-    logout,
     loading,
-    isAuthenticated: !!user
+    login,
+    logout,
+    refreshUser,
+    isAuthenticated: !!user,
+    role: user?.role || null,
   };
 
   return (

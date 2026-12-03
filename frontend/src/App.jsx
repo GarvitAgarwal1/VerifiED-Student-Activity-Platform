@@ -1,22 +1,39 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './pages/Login';
-import Register from './pages/Register';
+import PublicVerify from './pages/PublicVerify';
 import ProtectedRoute from './components/ProtectedRoute';
+import LoadingSpinner from './components/LoadingSpinner';
 import DashboardLayout from './layouts/DashboardLayout';
-import StudentDashboard from './pages/student/Dashboard';
-import FacultyReviewQueue from './pages/faculty/ReviewQueue';
-import AdminAnalytics from './pages/admin/AnalyticsDashboard';
 
+// Student Pages
+import StudentDashboard from './pages/student/Dashboard';
 import AddActivity from './pages/student/AddActivity';
+import MyActivities from './pages/student/MyActivities';
+import QRCheckin from './pages/student/QRCheckin';
+import Portfolio from './pages/student/Portfolio';
+
+// Faculty Pages
+import FacultyReviewQueue from './pages/faculty/ReviewQueue';
+import FacultyEvents from './pages/faculty/Events';
+import StudentHistory from './pages/faculty/StudentHistory';
+
+// Admin Pages
+import AdminAnalytics from './pages/admin/AnalyticsDashboard';
+import UserManagement from './pages/admin/UserManagement';
+import Departments from './pages/admin/Departments';
+import ScoringRules from './pages/admin/ScoringRules';
+import Reports from './pages/admin/Reports';
+import AuditLog from './pages/admin/AuditLog';
+import AllActivities from './pages/admin/AllActivities';
 
 function App() {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+      <div className="min-h-screen flex items-center justify-center bg-neutral-50 dark:bg-black transition-colors">
+        <LoadingSpinner size="lg" />
       </div>
     );
   }
@@ -33,8 +50,8 @@ function App() {
     <Routes>
       <Route path="/" element={<Navigate to={getHomeRoute()} replace />} />
       <Route path="/login" element={!user ? <Login /> : <Navigate to={getHomeRoute()} replace />} />
-      <Route path="/register" element={!user ? <Register /> : <Navigate to={getHomeRoute()} replace />} />
-      
+      <Route path="/verify/:token" element={<PublicVerify />} />
+
       {/* Student Routes */}
       <Route path="/student" element={
         <ProtectedRoute allowedRoles={['student']}>
@@ -43,6 +60,9 @@ function App() {
       }>
         <Route index element={<StudentDashboard />} />
         <Route path="add-activity" element={<AddActivity />} />
+        <Route path="activities" element={<MyActivities />} />
+        <Route path="qr" element={<QRCheckin />} />
+        <Route path="portfolio" element={<Portfolio />} />
       </Route>
 
       {/* Faculty Routes */}
@@ -52,6 +72,8 @@ function App() {
         </ProtectedRoute>
       }>
         <Route index element={<FacultyReviewQueue />} />
+        <Route path="events" element={<FacultyEvents />} />
+        <Route path="history" element={<StudentHistory />} />
       </Route>
 
       {/* Admin Routes */}
@@ -61,6 +83,12 @@ function App() {
         </ProtectedRoute>
       }>
         <Route index element={<AdminAnalytics />} />
+        <Route path="users" element={<UserManagement />} />
+        <Route path="departments" element={<Departments />} />
+        <Route path="activities" element={<AllActivities />} />
+        <Route path="rules" element={<ScoringRules />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="audit" element={<AuditLog />} />
       </Route>
 
       {/* Fallback route */}

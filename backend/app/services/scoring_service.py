@@ -1,7 +1,32 @@
 """Scoring service for calculating activity points."""
+import math
+from typing import Optional
 from sqlalchemy.orm import Session
 from app.models.score_rule import ScoreRule
 from app.models.activity import Activity, ActivityCategory, ActivityLevel
+
+
+def validate_rule_values(
+    base_points: Optional[int] = None,
+    level_multiplier: Optional[dict] = None,
+    position_bonus: Optional[dict] = None,
+) -> None:
+    """Validate that scoring rule numbers are finite and non-negative."""
+    if base_points is not None:
+        if isinstance(base_points, bool) or not isinstance(base_points, (int, float)) or not math.isfinite(base_points) or base_points < 0:
+            raise ValueError("base_points must be a finite non-negative integer")
+    if level_multiplier is not None:
+        if not isinstance(level_multiplier, dict):
+            raise ValueError("level_multiplier must be an object")
+        for key, val in level_multiplier.items():
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0:
+                raise ValueError(f"level_multiplier['{key}'] must be a finite non-negative number")
+    if position_bonus is not None:
+        if not isinstance(position_bonus, dict):
+            raise ValueError("position_bonus must be an object")
+        for key, val in position_bonus.items():
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0:
+                raise ValueError(f"position_bonus['{key}'] must be a finite non-negative number")
 
 
 DEFAULT_RULES = {
