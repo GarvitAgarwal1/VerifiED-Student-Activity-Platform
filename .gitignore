@@ -25,3 +25,10 @@ uploads/
 Thumbs.db
 .vscode/
 .idea/
+
+# E2E Test Artifacts
+playwright-report/
+test-results/
+screenshots/
+.e2e-runtime.json
+.tmp/

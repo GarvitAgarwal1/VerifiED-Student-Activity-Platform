@@ -3,7 +3,7 @@ Write-Host "         verifiED Platform Launch        " -ForegroundColor Cyan
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host ""
 
-$baseDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$baseDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 
 # 1. Start Backend in new window
 Write-Host "[1/2] Starting Backend (FastAPI on port 8000)..." -ForegroundColor Green
